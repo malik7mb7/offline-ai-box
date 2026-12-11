@@ -1,0 +1,5 @@
+"System Idle Process","0","Services","0","8 K"
+"svchost.exe","1100","Services","0","12,000 K"
+"ollama.exe","4120","Console","1","40,000 K"
+"node.exe","5200","Console","1","60,000 K"
+"llama-server.exe","6000","Console","1","90,000 K"

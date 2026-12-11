@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each system runs the live listener tests with its own tool: netstat, ss or lsof.
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+      - run: npm run readme:check
+
+  docker:
+    # Real containers on Linux: the Compose file must be valid, and the check must see what Docker
+    # really publishes. No model is downloaded; only the Ollama image (Open WebUI is not started).
+    # The socket check runs with sudo so ss can name docker-proxy; hashing runs without sudo.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+      - name: Docker Engine is 28.0.0 or newer
+        run: |
+          v=$(docker version --format '{{.Server.Version}}')
+          echo "Docker Engine $v"
+          node -e 'const [a]=process.argv[1].split("."); if(Number(a)<28){console.error("Docker older than 28.0.0");process.exit(1)}' "$v"
+      - name: Compose file is valid (default, webui profile, LAN address, IPv6 every-interface)
+        run: |
+          docker compose -f templates/compose.yaml config -q
+          docker compose -f templates/compose.yaml --profile webui config -q
+          BIND_IP=192.168.1.20 docker compose -f templates/compose.yaml --profile webui config | grep -q 'host_ip: 192.168.1.20'
+          BIND_IP=:: docker compose -f templates/compose.yaml --profile webui config | grep -q 'host_ip: "::"\|host_ip: ::'
+      - name: Start the real Ollama container on 127.0.0.1
+        run: docker compose -f templates/compose.yaml up -d --wait ollama
+      - name: Ollama answers on 127.0.0.1
+        run: curl -fsS http://127.0.0.1:11434/api/version
+      - name: The settings inside the container pass (read from the container, not the runner)
+        run: |
+          docker compose -f templates/compose.yaml exec -T ollama env | node bin/offline-ai-box.js check --settings-file - --container --tools ollama --no-listeners --no-docker
+          set +e
+          docker compose -f templates/compose.yaml exec -T ollama env | grep -v '^OLLAMA_NO_CLOUD=' | node bin/offline-ai-box.js check --settings-file - --container --tools ollama --no-listeners --no-docker
+          code=$?
+          set -e
+          test "$code" = 1
+      - name: The socket check passes for the published Ollama port
+        run: |
+          sudo "$(command -v node)" bin/offline-ai-box.js check --only-ai --no-settings
+          sudo "$(command -v node)" bin/offline-ai-box.js check --only-ai --no-settings --json > ok.json
+          node -e 'const j=require("./ok.json"); const f=j.listeners.findings.find(x=>x.listener.port===11434); if(!f||f.level!=="ok") { console.error(JSON.stringify(j.listeners,null,1)); process.exit(1) } if(!j.docker||!j.docker.findings.every(x=>x.level==="ok")) { console.error(JSON.stringify(j.docker,null,1)); process.exit(1) }'
+      - name: A port on the LAN address passes only when chosen, with a no-password warning
+        run: |
+          IP=$(hostname -I | awk '{print $1}')
+          echo "LAN address: $IP"
+          docker run -d --name lan -p "$IP:11437:11434" ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+          for i in $(seq 1 20); do curl -fsS "http://$IP:11437/api/version" && break; sleep 1; done
+          sudo "$(command -v node)" bin/offline-ai-box.js check --no-settings --interface "$IP" --json > lan.json || true
+          node -e 'const j=require("./lan.json"); const f=j.listeners.findings.find(x=>x.listener.port===11437); if(!f||f.level!=="warn"||!/no password/.test(f.message)) { console.error(JSON.stringify(j.listeners,null,1)); process.exit(1) }'
+          set +e
+          sudo "$(command -v node)" bin/offline-ai-box.js check --no-settings --only-ai --json > notchosen.json
+          code=$?
+          set -e
+          test "$code" = 1
+          node -e 'const j=require("./notchosen.json"); if(!j.listeners.findings.some(x=>x.listener.port===11437&&x.level==="fail")) { console.error(JSON.stringify(j.listeners,null,1)); process.exit(1) }'
+      - name: The check fails when a port is published on every interface
+        run: |
+          docker run -d --name exposed -p 0.0.0.0:11435:11434 ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:11435/api/version && break; sleep 1; done
+          set +e
+          sudo "$(command -v node)" bin/offline-ai-box.js check --no-settings --only-ai --json > bad.json
+          code=$?
+          set -e
+          test "$code" = 1
+          node -e 'const j=require("./bad.json"); if(!j.listeners.findings.some(x=>x.listener.port===11435&&x.level==="fail")) { console.error(JSON.stringify(j.listeners,null,1)); process.exit(1) }'
+      - name: Record and verify a hash list, without sudo
+        run: |
+          d="$RUNNER_TEMP/models"
+          mkdir -p "$d/blobs"
+          printf "made-up bytes" > "$d/blobs/tiny.gguf"
+          printf "{}" > "$d/special_tokens_map.json"
+          printf "made-up key" > "$d/id_ed25519"
+          node bin/offline-ai-box.js hash "$d" --out "$RUNNER_TEMP/models.sha256"
+          cat "$RUNNER_TEMP/models.sha256"
+          grep -q 'tiny.gguf' "$RUNNER_TEMP/models.sha256"
+          grep -q 'special_tokens_map.json' "$RUNNER_TEMP/models.sha256"
+          if grep -q 'id_ed25519' "$RUNNER_TEMP/models.sha256"; then echo "the key file must be skipped"; exit 1; fi
+          node bin/offline-ai-box.js verify "$RUNNER_TEMP/models.sha256"
+      - name: Stop the containers
+        if: always()
+        run: |
+          docker rm -f exposed lan || true
+          docker compose -f templates/compose.yaml down

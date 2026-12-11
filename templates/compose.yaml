@@ -1,0 +1,67 @@
+# offline-ai-box: Ollama and Open WebUI with Docker Compose.
+#
+# - Ollama is published on 127.0.0.1 only: its API has no password.
+# - The chat page is published on BIND_IP (127.0.0.1 by default). For an office, set BIND_IP to
+#   this machine's LAN address, for example BIND_IP=192.168.1.20, never 0.0.0.0.
+# - Inside its container Ollama listens on 0.0.0.0 (the image default); only the published
+#   ports decide who can reach it from outside.
+# - Needs Docker Engine 28.0.0 or newer: before it, other machines on the same network could reach
+#   ports published on 127.0.0.1 (https://docs.docker.com/engine/release-notes/28/).
+# - Images are pinned by version and by digest, so a pull gets exactly these bytes.
+# - Pull both images and your models while you still have internet, then disconnect.
+# - Create the administrator account while BIND_IP is 127.0.0.1, then set ENABLE_SIGNUP to "false"
+#   below, then set BIND_IP to the LAN address and run "docker compose --profile webui up -d" again.
+#
+# Check after start (it reads the settings the containers really run with):
+#   offline-ai-box check --interface <BIND_IP> --only-ai
+#   docker compose exec -T open-webui env | offline-ai-box check --settings-file - --container --tools open-webui
+#   docker compose exec -T ollama env | offline-ai-box check --settings-file - --container --tools ollama
+
+name: offline-ai-box
+
+services:
+  ollama:
+    image: ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+    restart: unless-stopped
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ${OLLAMA_DATA:-./data/ollama}:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    security_opt:
+      - no-new-privileges:true
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.14.0@sha256:91698f9fdb11b70a07db780f95a1d4dd06ffdfa36a0830424bb0ff4312e12c10
+    restart: unless-stopped
+    profiles: ["webui"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_BASE_URL: http://ollama:11434
+      WEBUI_AUTH: "true"
+      ENABLE_SIGNUP: ${ENABLE_SIGNUP:-true}  # set ENABLE_SIGNUP=false after the administrator exists
+      ENABLE_OPENAI_API: "false"
+      OFFLINE_MODE: "true"
+      HF_HUB_OFFLINE: "1"
+      ENABLE_VERSION_UPDATE_CHECK: "false"
+      RAG_EMBEDDING_MODEL_AUTO_UPDATE: "false"
+      RAG_RERANKING_MODEL_AUTO_UPDATE: "false"
+      WHISPER_MODEL_AUTO_UPDATE: "false"
+      ENABLE_COMMUNITY_SHARING: "false"
+      ANONYMIZED_TELEMETRY: "false"
+      DO_NOT_TRACK: "true"
+      SCARF_NO_ANALYTICS: "true"
+    ports:
+      - "${BIND_IP:-127.0.0.1}:3000:8080"
+    volumes:
+      - ${WEBUI_DATA:-./data/open-webui}:/app/backend/data
+    security_opt:
+      - no-new-privileges:true

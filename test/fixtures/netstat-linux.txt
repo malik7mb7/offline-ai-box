@@ -1,0 +1,7 @@
+Active Internet connections (only servers)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State       PID/Program name
+tcp        0      0 0.0.0.0:11434           0.0.0.0:*               LISTEN      812/ollama
+tcp        0      0 127.0.0.1:9931          0.0.0.0:*               LISTEN      900/llama-server
+tcp        0      0 192.168.1.20:41000      192.168.1.1:443         ESTABLISHED 1200/firefox
+tcp6       0      0 :::22                   :::*                    LISTEN      -
+udp        0      0 0.0.0.0:5353            0.0.0.0:*                           640/avahi-daemon

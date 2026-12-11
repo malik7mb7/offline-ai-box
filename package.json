@@ -1,0 +1,47 @@
+{
+  "name": "offline-ai-box",
+  "version": "0.1.0",
+  "description": "A guided, honest setup for a small office or family AI box that runs local models with no internet after setup: sizing, model picks with licence notes, and a local safety check.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "author": "malik7mb7",
+  "homepage": "https://github.com/malik7mb7/offline-ai-box#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/malik7mb7/offline-ai-box.git"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test",
+    "readme:check": "node scripts/readme-check.mjs README.md"
+  },
+  "keywords": [
+    "offline",
+    "air-gapped",
+    "local-llm",
+    "ollama",
+    "llama.cpp",
+    "open-webui",
+    "arabic",
+    "privacy",
+    "self-hosted",
+    "model-licence",
+    "sha256",
+    "small-office"
+  ],
+  "bin": {
+    "offline-ai-box": "bin/offline-ai-box.js"
+  },
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "templates/",
+    "docs/"
+  ]
+}
