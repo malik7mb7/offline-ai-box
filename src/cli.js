@@ -143,8 +143,9 @@ function cmdModels(o, out) {
   if (o.json) return out(JSON.stringify({ models: MODELS, manual: MANUAL_MODELS }, null, 2)), EXIT.ok;
   const ar = { official: "on the card", blog: "publisher blog", "not-named": "not named", "not-supported": "not supported" };
   const com = { yes: "yes", conditional: "with conditions", no: "NO (non-commercial)" };
-  out(`${pad("Ollama tag", 20)}${pad("Size", 8)}${pad("Licence", 14)}${pad("Commercial use", 22)}Arabic`);
-  for (const m of MODELS) out(`${pad(m.tag, 20)}${pad(m.sizeGb + " GB", 8)}${pad(m.licence, 14)}${pad(com[m.commercial], 22)}${ar[m.arabic]}`);
+  const commercial = (m) => (m.commercial === "yes" && m.restrictions ? "yes, use restrictions" : com[m.commercial]);
+  out(`${pad("Ollama tag", 20)}${pad("Size", 8)}${pad("Licence", 14)}${pad("Commercial use", 23)}Arabic`);
+  for (const m of MODELS) out(`${pad(m.tag, 20)}${pad(m.sizeGb + " GB", 8)}${pad(m.licence, 14)}${pad(commercial(m), 23)}${ar[m.arabic]}`);
   out(`\nArabic-first models with no official Ollama tag (import a GGUF file, see the guide):`);
   for (const m of MANUAL_MODELS) out(`  ${m.name}: ${m.hf}, licence ${m.licence}, context ${m.context}. ${m.note}`);
   out(`\nLicence facts were checked on 2026-12-11. They are not legal advice; read the licence before office use.`);
@@ -250,7 +251,8 @@ async function cmdCheck(o, out, deps) {
   const all = [...(report.listeners?.findings ?? []), ...(report.docker?.findings ?? []), ...(report.settings?.findings ?? []), ...(report.models?.findings ?? [])];
   const fails = all.filter((f) => levelOf(f) === "fail").length;
   const warns = all.filter((f) => levelOf(f) === "warn").length;
-  const code = report.unchecked.length ? EXIT.unchecked : fails || (o.strict && warns) ? EXIT.problems : EXIT.ok;
+  // A problem found (1) wins over a part that could not be checked (3), as in model-license-checker.
+  const code = fails || (o.strict && warns) ? EXIT.problems : report.unchecked.length ? EXIT.unchecked : EXIT.ok;
   report.summary = { fails, warns, exitCode: code };
 
   if (o.json) {

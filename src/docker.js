@@ -18,7 +18,7 @@ function dockerBinary({ platform, env, exists }) {
       ? [join(env.ProgramFiles || "C:\\Program Files", "Docker", "Docker", "resources", "bin", "docker.exe")]
       : platform === "darwin"
         ? ["/usr/local/bin/docker", "/opt/homebrew/bin/docker", "/Applications/Docker.app/Contents/Resources/bin/docker"]
-        : ["/usr/bin/docker", "/usr/local/bin/docker"];
+        : ["/usr/bin/docker", "/usr/local/bin/docker", "/snap/bin/docker"]; // Podman is not looked for.
   return list.find((p) => exists(p)) ?? null;
 }
 

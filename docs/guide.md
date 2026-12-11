@@ -58,7 +58,7 @@ Notes:
 | `ministral-3:3b` | 3.0 GB | Apache-2.0 | Yes | On the card |
 | `qwen3:8b` | 5.2 GB | Apache-2.0 | Yes | Publisher blog |
 | `ministral-3:8b` | 6.0 GB | Apache-2.0 | Yes | On the card |
-| `gemma3:12b` | 8.2 GB | Gemma Terms | With conditions: pass the use restrictions on | Not named |
+| `gemma3:12b` | 8.2 GB | Gemma Terms | Yes, with use restrictions: pass them on | Not named |
 | `qwen3:14b` | 9.3 GB | Apache-2.0 | Yes | Publisher blog |
 | `ministral-3:14b` | 9.1 GB | Apache-2.0 | Yes | On the card |
 | `llama3.2:3b` | 2.0 GB | Llama 3.2 | With conditions: "Built with Llama", 700 million user limit | Not supported |
@@ -167,7 +167,7 @@ It warns when Ollama, llama-server, LM Studio or a server on port 8000 is reacha
 
 What it cannot see: the check reads sockets, not firewall rules. Docker can publish a port with firewall rules only (`"userland-proxy": false`), and then no socket shows it. Read the PORTS column of `docker ps` too. On Linux, run the check with `sudo` so `ss` can name other users' programs.
 
-Output it cannot read is never taken as "nothing listens": the exit code is 3, and rows it could not read are counted. Exit codes: 0 all good, 1 problems, 2 usage error, 3 could not check.
+Output it cannot read is never taken as "nothing listens": the exit code is 3, and rows it could not read are counted. Exit codes: 0 all good, 1 problems, 2 usage error, 3 could not check. When both 1 and 3 apply, 1 is returned.
 
 ## 9. Import an Arabic-first GGUF model
 
@@ -190,7 +190,7 @@ Set `OLLAMA_MODELS` to a folder on the drive (on Linux the `ollama` user needs r
 ## 12. Not verified
 
 - The table sizes are estimates, not measurements on real machines. The layer and head counts of `gemma3:12b`, `llama3.2:3b`, `command-r7b-arabic` and `aya-expanse:8b` come from their commonly published figures, because their `config.json` needs a sign-in.
-- The Docker images were not pulled on the machine where this guide was written. The continuous-integration job on GitHub runs `docker compose config` on `templates/compose.yaml` (with 127.0.0.1, a LAN `BIND_IP` and IPv6 `[::]`), starts the real Ollama container on 127.0.0.1 with no model, checks the container's own environment and sockets with `offline-ai-box check`, publishes a second one on 0.0.0.0 and checks that it fails, and hashes a test folder without `sudo`. Open WebUI is not started there.
-- macOS output was tested only with made-up `netstat` and `lsof` samples.
+- The Docker images were not pulled on the machine where this guide was written. The continuous-integration job on GitHub runs `docker compose config` on `templates/compose.yaml` (with 127.0.0.1, a LAN `BIND_IP` and IPv6 `[::]`), starts the real Ollama container on 127.0.0.1 with no model, checks the container's own environment and sockets with `offline-ai-box check`, publishes a second one on the runner's LAN address and checks that it gets a no-password warning when that address is chosen and fails when it is not, publishes a third one on 0.0.0.0 and checks that it fails, and hashes a test folder without `sudo`. Open WebUI is not started there.
+- On macOS, CI reads a real listener on 127.0.0.1 with `netstat`; a socket on every interface was tested only with made-up `netstat` and `lsof` samples.
 - Open WebUI's first-account and `ENABLE_SIGNUP` behaviour is from its documentation; it was not run.
 - No model was downloaded or run for this guide.

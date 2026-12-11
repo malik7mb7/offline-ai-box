@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [0.1.0]
+## [0.1.0] - 2026-12-11
 
 ### Added
 
@@ -16,3 +16,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `hash` and `verify`: SHA-256 lists of model files in `sha256sum` format; `verify` reads only inside the list's folder.
 - Templates: Docker Compose file with images pinned by digest, settings file, family Modelfile.
 - Setup guide in English and formal Arabic.
+- `check`: an IPv6 address is compared in its short form, so `--interface 2001:DB8:0::10` matches a socket on `[2001:db8::10]`.
+- `check`: a `# comment` after a quoted value in a settings file is ignored.
+- `check`: `LLAMA_ARG_HOST` may list several addresses separated by commas; the worst one decides.
+- `check`: a problem found (exit code 1) wins over a part that could not be checked (exit code 3), as in model-license-checker.
+- `check`: Docker installed as a snap (`/snap/bin/docker`) is found. Podman is not detected.
+- `models`: Gemma is listed as commercial use "yes, use restrictions", the same answer model-license-checker gives.
+- The version is read from `package.json`.

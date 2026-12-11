@@ -132,3 +132,20 @@ test("parseSettings reads `env` output and `systemctl show -p Environment`", () 
   assert.deepEqual(parseSettings("PATH=/bin\nOLLAMA_HOST=127.0.0.1\n"), { OLLAMA_HOST: "127.0.0.1" });
   assert.deepEqual(parseSettings('Environment=OLLAMA_HOST=0.0.0.0 "OLLAMA_ORIGINS=http://a.test,http://b.test" SECRET=x\n'), { OLLAMA_HOST: "0.0.0.0", OLLAMA_ORIGINS: "http://a.test,http://b.test" });
 });
+
+test("a comment after a quoted value is not part of the value", () => {
+  assert.deepEqual(parseSettings('OLLAMA_NO_CLOUD="1" # keep\nOFFLINE_MODE=\'true\'   # also\nHF_HUB_OFFLINE="a # b"'), { OLLAMA_NO_CLOUD: "1", OFFLINE_MODE: "true", HF_HUB_OFFLINE: "a # b" });
+  const f = auditSettings(parseSettings('OLLAMA_NO_CLOUD="1" # keep'), { tools: ["ollama"] });
+  assert.equal(f.find((x) => x.key === "OLLAMA_NO_CLOUD").level, "ok");
+});
+
+test("LLAMA_ARG_HOST may list several addresses; the worst one decides", () => {
+  const level = (v, allow = []) => auditSettings({ LLAMA_ARG_HOST: v, LLAMA_ARG_OFFLINE: "1" }, { tools: ["llama.cpp"], allow }).find((x) => x.key === "LLAMA_ARG_HOST").level;
+  assert.equal(level("127.0.0.1,::1"), "ok");
+  assert.equal(level("127.0.0.1, ::1"), "ok");
+  assert.equal(level("127.0.0.1,192.168.1.20", ["192.168.1.20"]), "warn");
+  assert.equal(level("127.0.0.1,0.0.0.0"), "fail");
+  assert.equal(level("::1,not an address"), "fail");
+  // Ollama reads one address only, so a list there is not understood.
+  assert.equal(auditSettings({ OLLAMA_HOST: "127.0.0.1,::1" }, { tools: ["ollama"] }).find((x) => x.key === "OLLAMA_HOST").level, "fail");
+});

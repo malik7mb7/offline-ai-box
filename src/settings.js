@@ -31,12 +31,13 @@ const LLAMA = "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/RE
  * Each rule: the variable, which tool reads it, the value we want, why, and the official source.
  * `want`: "true", "false", "local" (an address on this machine or the chosen interface), "no-star".
  * `unset`: the level when the variable is not set ("ok" when the program's default is safe).
+ * `list`: the program reads a comma-separated list of addresses; the worst one decides.
  */
 export const RULES = [
   { key: "OLLAMA_HOST", tool: "ollama", want: "local", value: "127.0.0.1:11434", unset: "ok", why: "Ollama's API has no password; keep it on this machine.", source: "https://docs.ollama.com/faq" },
   { key: "OLLAMA_NO_CLOUD", tool: "ollama", bool: "ollama", want: "true", value: "1", why: "Turns off Ollama cloud models and web search.", source: "https://docs.ollama.com/faq" },
   { key: "OLLAMA_ORIGINS", tool: "ollama", want: "no-star", value: null, unset: "ok", why: "A wildcard lets any web page in a browser on this machine call the API.", source: "https://docs.ollama.com/faq" },
-  { key: "LLAMA_ARG_HOST", tool: "llama.cpp", want: "local", value: "127.0.0.1", unset: "ok", why: "llama-server listens on 127.0.0.1 unless told otherwise.", source: LLAMA },
+  { key: "LLAMA_ARG_HOST", tool: "llama.cpp", want: "local", list: true, value: "127.0.0.1", unset: "ok", why: "llama-server listens on 127.0.0.1 unless told otherwise.", source: LLAMA },
   { key: "LLAMA_ARG_OFFLINE", tool: "llama.cpp", bool: "llama.cpp", want: "true", value: "1", why: "Uses only the local cache and prevents network access.", source: LLAMA },
   { key: "WEBUI_AUTH", tool: "open-webui", bool: "open-webui", want: "true", value: "true", unset: "ok", why: "With sign-in turned off, anyone who reaches the page is the administrator.", source: OWUI_ENV },
   { key: "OFFLINE_MODE", tool: "open-webui", bool: "open-webui", want: "true", value: "true", why: "Stops update checks and automatic model downloads.", source: OWUI_ENV },
@@ -79,7 +80,8 @@ export function readSettingsFile(path) {
 }
 
 function unquote(v) {
-  const q = v.match(/^(["'])(.*)\1$/);
+  // A quoted value may be followed by a comment: OLLAMA_NO_CLOUD="1" # keep
+  const q = v.match(/^(["'])(.*?)\1\s*(?:#.*)?$/);
   return q ? q[2] : v.replace(/\s+#.*$/, "");
 }
 
@@ -170,7 +172,9 @@ export function auditSettings(env, { allow = [], tools = ["ollama", "open-webui"
     if (rule.want === "local") {
       if (!has) f("ok", `${rule.key} not set: ${rule.tool} uses its default, 127.0.0.1.`);
       else {
-        const j = judgeHost(v, allow);
+        const parts = rule.list ? v.split(",").map((s) => s.trim()).filter(Boolean) : [v];
+        const rank = (x) => (x === "ok" || (container && x === "all") ? 0 : x === "chosen" ? 1 : 2);
+        const j = parts.map((p) => judgeHost(p, allow)).reduce((worst, x) => (rank(x) > rank(worst) ? x : worst), "ok");
         if (j === "ok") f("ok", `${rule.key}=${v}: this machine only.`);
         else if (container && j === "all") f("ok", `${rule.key}=${v} inside a container: only the published port decides who can reach it (see the socket check).`);
         else if (j === "chosen") f("warn", `${rule.key}=${v}: reachable from the network on the chosen address. ${rule.why}`);

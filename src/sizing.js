@@ -72,7 +72,8 @@ function sizeClass(m) {
 }
 
 function licenceRank(m) {
-  return m.commercial === "yes" ? 2 : m.commercial === "conditional" ? 1 : 0;
+  // Commercial use with a use policy to pass on ranks with "conditional", below plain "yes".
+  return m.commercial === "yes" && !m.restrictions ? 2 : m.commercial === "yes" || m.commercial === "conditional" ? 1 : 0;
 }
 
 /** The hardware sizing table: one row per common RAM size, CPU only. */

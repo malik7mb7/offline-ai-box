@@ -255,3 +255,13 @@ test("judgeListeners warns about llama-server and LM Studio on the chosen addres
   const web = judgeListeners([{ proto: "tcp", address: "192.168.1.20", port: 8443, pid: 1, process: "docker-proxy", container: { name: "web", image: "nginx:1.27" } }], { allow });
   assert.equal(web[0].level, "ok");
 });
+
+test("normalizeIp writes every IPv6 address in one form, so a chosen address matches its socket", () => {
+  assert.equal(normalizeIp("2001:DB8:0::10"), "2001:db8::10");
+  assert.equal(normalizeIp("2001:0db8:0000:0000:0000:0000:0000:0010"), "2001:db8::10");
+  assert.equal(normalizeIp("[2001:db8::10]"), "2001:db8::10");
+  assert.equal(normalizeIp("FE80::1%eth0"), "fe80::1");
+  assert.ok(sameIp("2001:DB8:0::10", "[2001:db8::10]"));
+  const f = judgeListeners([{ proto: "tcp", address: "2001:db8::10", port: 3000, pid: null, process: null }], { allow: ["2001:DB8:0::10"] });
+  assert.equal(f[0].level, "ok");
+});

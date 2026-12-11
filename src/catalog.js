@@ -8,6 +8,8 @@
  * from the publisher's config.json on 2026-12-11; "unverified" means the config is behind a sign-in and the
  * values are the commonly published ones for that model.
  * commercial: "yes" (permissive), "conditional" (allowed with conditions to read), "no" (non-commercial).
+ * restrictions: true when commercial use is allowed but a use policy applies and must be passed on
+ * (the same answer model-license-checker gives for that licence).
  * arabic: "official" (Arabic named as supported on the card), "blog" (named by the publisher outside
  * the card), "not-named" (multilingual claim, Arabic not named), "not-supported" (not in the official list).
  */
@@ -57,7 +59,7 @@ export const MODELS = [
   {
     tag: "gemma3:12b", name: "Gemma 3 12B", hf: "google/gemma-3-12b-it", params: 12, sizeGb: 8.2, context: 131072,
     arch: { layers: 48, kvHeads: 8, headDim: 256, source: "unverified" },
-    licence: "gemma", commercial: "conditional", arabic: "not-named",
+    licence: "gemma", commercial: "yes", restrictions: true, arabic: "not-named",
     notes: ["Gemma Terms of Use: you must pass the use restrictions on to anyone you give the model or its output service to.", "Download on Hugging Face needs a sign-in and accepting the terms.", "Its memory figure assumes a full cache on every layer; Gemma 3 uses a smaller cache on most layers, so real use is lower."],
     sources: ["https://huggingface.co/google/gemma-3-12b-it", "https://ai.google.dev/gemma/terms", "https://ollama.com/library/gemma3/tags"],
   },

@@ -93,3 +93,12 @@ test("qwen3:1.7b does not fit 8 GB next to Open WebUI by the tool's own rules", 
   assert.equal(r.rows.find((x) => x.model.tag === "qwen3:1.7b").fits, false);
   assert.equal(recommend({ ramGb: 8, chatPage: false }).pick.model.tag, "phi4-mini");
 });
+
+test("Gemma: commercial use yes, with use restrictions, as model-license-checker says", async () => {
+  const gemma = MODELS.find((m) => m.tag === "gemma3:12b");
+  assert.equal(gemma.commercial, "yes");
+  assert.equal(gemma.restrictions, true);
+  const { run } = await import("./helpers.js");
+  const r = await run(["models"]);
+  assert.match(r.stdout, /^gemma3:12b +8\.2 GB +gemma +yes, use restrictions +not named$/m);
+});

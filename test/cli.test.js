@@ -185,7 +185,7 @@ test("check: unreadable socket output exits 3, never 0", async () => {
       assert.match(r.stdout, /\?\?\?\?/);
     }
     const scoped = await run(["check", "--listeners-from", join(FIXTURES, "ss-scoped.txt"), "--models-dir", FIXTURES, "--json"], { env: { OLLAMA_NO_CLOUD: "1" } });
-    assert.equal(scoped.code, 3, "an unread row means the check is incomplete");
+    assert.equal(scoped.code, 1, "an unread row makes the check incomplete, but the FAIL found wins (1 over 3)");
     const j = JSON.parse(scoped.stdout);
     assert.ok(j.listeners.findings.some((f) => f.listener.port === 11434 && f.level === "fail"), "the scoped IPv6 socket is judged");
     assert.match(j.unchecked[0], /1 socket row\(s\) from ss were not understood \(line 6\)/);
@@ -307,4 +307,24 @@ test("hash flags a damaged Ollama blob", async () => {
 test("the bin script runs as a separate process", () => {
   const out = execFileSync(process.execPath, [join(ROOT, "bin", "offline-ai-box.js"), "--version"], { encoding: "utf8" });
   assert.equal(out.trim(), VERSION);
+});
+
+test("check: problems found (1) win over could not check (3)", async () => {
+  const deps = { env: { OLLAMA_NO_CLOUD: "1" } };
+  const failing = await run(["check", "--listeners-from", join(FIXTURES, "ss-scoped.txt"), "--models-dir", FIXTURES, "--json"], deps);
+  const j = JSON.parse(failing.stdout);
+  assert.ok(j.unchecked.length > 0 && j.summary.fails > 0);
+  assert.equal(failing.code, 1);
+  assert.equal(j.summary.exitCode, 1);
+  const strict = await run(["check", "--listeners-from", join(FIXTURES, "garbage.txt"), "--models-dir", FIXTURES, "--strict"], { env: { OLLAMA_NO_CLOUD: "1", HTTP_PROXY: "http://proxy.example:3128" } });
+  assert.equal(strict.code, 1, "a WARN with --strict is a problem found, too");
+  assert.equal((await run(["check", "--listeners-from", join(FIXTURES, "garbage.txt"), "--models-dir", FIXTURES], deps)).code, 3);
+});
+
+test("the version is written only in package.json", () => {
+  const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  assert.equal(VERSION, version);
+  for (const name of ["src/version.js", "src/cli.js", "src/index.js", "bin/offline-ai-box.js"]) {
+    assert.ok(!readFileSync(join(ROOT, name), "utf8").includes(`"${version}"`), `${name} repeats the version`);
+  }
 });

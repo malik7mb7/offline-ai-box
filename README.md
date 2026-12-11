@@ -2,7 +2,7 @@
 
 A guided, honest setup for a small office or family AI box that runs local models with no internet after setup: sizing, model picks with licence notes, and a local safety check.
 
-> **Status and limits (version 0.1.0).** The tool has not yet been run on a real AI box. No model was downloaded or run while it was built. Docker was not available on the build machine, so the Compose file and the containers are exercised only in GitHub Actions. The CI `docker` job checks that Docker Engine is 28.0.0 or newer and runs `docker compose config` (with 127.0.0.1, a LAN `BIND_IP` and IPv6 `::`). It then starts the real Ollama container on 127.0.0.1 and checks that `check` passes on the container's own settings and on its sockets. A second Ollama container, published by Docker on the runner's LAN address, must get a no-password warning when that address is chosen and fail when it is not. A third, published on 0.0.0.0, must fail. The job also hashes a test folder without `sudo`. Open WebUI is not started in CI. macOS was tested only with made-up `netstat` and `lsof` output. The memory figures used for sizing are estimates, not measurements.
+> **Status and limits (version 0.1.0).** The tool has not yet been run on a real AI box. No model was downloaded or run while it was built. Docker was not available on the build machine, so the Compose file and the containers are exercised only in GitHub Actions. Docker is looked for in the usual install paths, including `/snap/bin/docker`; Podman is not detected. The CI `docker` job checks that Docker Engine is 28.0.0 or newer and runs `docker compose config` (with 127.0.0.1, a LAN `BIND_IP` and IPv6 `::`). It then starts the real Ollama container on 127.0.0.1 and checks that `check` passes on the container's own settings and on its sockets. A second Ollama container, published by Docker on the runner's LAN address, must get a no-password warning when that address is chosen and fail when it is not. A third, published on 0.0.0.0, must fail. The job also hashes a test folder without `sudo`. Open WebUI is not started in CI. On macOS, CI runs the test suite with a real listener on 127.0.0.1 read by `netstat`; a socket on every interface is tested there only with made-up `netstat` and `lsof` output. The memory figures used for sizing are estimates, not measurements.
 
 ## What it is
 
@@ -98,19 +98,19 @@ These are estimates. After loading a model, "ollama ps" shows the real memory us
 
 ```console
 $ offline-ai-box models
-Ollama tag          Size    Licence       Commercial use        Arabic
-qwen3:1.7b          1.4 GB  apache-2.0    yes                   publisher blog
-phi4-mini           2.5 GB  mit           yes                   on the card
-qwen3:4b            2.5 GB  apache-2.0    yes                   publisher blog
-ministral-3:3b      3 GB    apache-2.0    yes                   on the card
-qwen3:8b            5.2 GB  apache-2.0    yes                   publisher blog
-ministral-3:8b      6 GB    apache-2.0    yes                   on the card
-gemma3:12b          8.2 GB  gemma         with conditions       not named
-qwen3:14b           9.3 GB  apache-2.0    yes                   publisher blog
-ministral-3:14b     9.1 GB  apache-2.0    yes                   on the card
-llama3.2:3b         2 GB    llama3.2      with conditions       not supported
-command-r7b-arabic  5.1 GB  cc-by-nc-4.0  NO (non-commercial)   on the card
-aya-expanse:8b      5.1 GB  cc-by-nc-4.0  NO (non-commercial)   on the card
+Ollama tag          Size    Licence       Commercial use         Arabic
+qwen3:1.7b          1.4 GB  apache-2.0    yes                    publisher blog
+phi4-mini           2.5 GB  mit           yes                    on the card
+qwen3:4b            2.5 GB  apache-2.0    yes                    publisher blog
+ministral-3:3b      3 GB    apache-2.0    yes                    on the card
+qwen3:8b            5.2 GB  apache-2.0    yes                    publisher blog
+ministral-3:8b      6 GB    apache-2.0    yes                    on the card
+gemma3:12b          8.2 GB  gemma         yes, use restrictions  not named
+qwen3:14b           9.3 GB  apache-2.0    yes                    publisher blog
+ministral-3:14b     9.1 GB  apache-2.0    yes                    on the card
+llama3.2:3b         2 GB    llama3.2      with conditions        not supported
+command-r7b-arabic  5.1 GB  cc-by-nc-4.0  NO (non-commercial)    on the card
+aya-expanse:8b      5.1 GB  cc-by-nc-4.0  NO (non-commercial)    on the card
 
 Arabic-first models with no official Ollama tag (import a GGUF file, see the guide):
   Fanar-1-9B-Instruct (QCRI): QCRI/Fanar-1-9B-Instruct, licence apache-2.0 + Gemma Terms, context 4096. Arabic and English. Built on Gemma 2 9B, so the Gemma Terms of Use also apply to it: pass their use restrictions on.
@@ -205,7 +205,7 @@ Listening TCP sockets from netstat-unix (allowed: 127.0.0.1, ::1, 192.168.1.20)
 Result: 2 problem(s), 1 warning(s).
 ```
 
-Output the tool cannot read is never taken as "nothing listens". Empty, unknown or partly unreadable output gives exit code 3:
+Output the tool cannot read is never taken as "nothing listens". Empty, unknown or partly unreadable output gives exit code 3, unless a problem was found in the rest (then the exit code is 1):
 
 ```console
 $ offline-ai-box check --listeners-from test/fixtures/garbage.txt --no-settings
@@ -386,6 +386,8 @@ REFUSED  models/id_ed25519 (name looks like a secret)
 | 2 | Usage error: an unknown option, a missing value, a file that does not exist, an output file that already exists without `--force`, or a hash list placed below the files. |
 | 3 | Could not check: the socket list could not be read (the tool did not run, or its output was empty or not understood). |
 
+When both 1 and 3 apply, 1 is returned: a problem found wins over a part that could not be checked, as in [model-license-checker](https://github.com/malik7mb7/model-license-checker). Read the `????` lines too.
+
 ## Hardware sizing
 
 Memory decides which model runs. A model needs about its file size, plus room for the conversation (the KV cache), plus a little for the runtime. The tool works out the KV cache for each model from its own layers and key/value heads, as published in the model's `config.json`, for the f16 cache that Ollama uses by default. On top it keeps 4 GB for the operating system and 1.5 GB for Open WebUI, adds 0.5 GB per model for the runtime, and leaves 10% free. The reserves are estimates.
@@ -425,7 +427,7 @@ On 8 GB with Open WebUI, even `qwen3:1.7b` needs more than the 2.5 GB left once 
 
 ## Licences of models
 
-The `models` list flags licences that do not allow office use. `command-r7b-arabic` and `aya-expanse:8b` are CC-BY-NC-4.0: non-commercial only. `gemma3:12b` and `llama3.2:3b` allow commercial use with conditions that you must read. Fanar-1-9B-Instruct is Apache-2.0, but it is built on Gemma 2 9B, so the Gemma Terms apply too. With `--use office`, `size` never picks a non-commercial model.
+The `models` list flags licences that do not allow office use. `command-r7b-arabic` and `aya-expanse:8b` are CC-BY-NC-4.0: non-commercial only. `gemma3:12b` allows commercial use under the Gemma Terms of Use, with use restrictions (the Prohibited Use Policy) that you must pass on to anyone you give the model or a service built on it. `llama3.2:3b` allows commercial use with conditions that you must read. Fanar-1-9B-Instruct is Apache-2.0, but it is built on Gemma 2 9B, so the Gemma Terms apply too. With `--use office`, `size` never picks a non-commercial model.
 
 These notes are a summary with links, not legal advice. Read the licence before you use a model at work. For a full licence report on a model folder, use [model-license-checker](https://github.com/malik7mb7/model-license-checker).
 

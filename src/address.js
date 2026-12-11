@@ -16,13 +16,18 @@ PRIVATE.addSubnet("100.64.0.0", 10, "ipv4"); // carrier-grade NAT, also used by 
 PRIVATE.addSubnet("fc00::", 7, "ipv6");
 PRIVATE.addSubnet("fe80::", 10, "ipv6");
 
-/** Strip brackets, zone ids (%eth0) and IPv4-mapped IPv6 prefixes. Returns "" when not an IP. */
+/**
+ * Strip brackets, zone ids (%eth0) and IPv4-mapped IPv6 prefixes, and write IPv6 in its short
+ * lower-case form (2001:DB8:0::10 becomes 2001:db8::10). Returns "" when not an IP.
+ */
 export function normalizeIp(address) {
   let ip = String(address ?? "").trim().replace(/^\[|\]$/g, "").replace(/%.*$/, "");
   if (ip === "*") return "*";
   const mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
   if (mapped) ip = mapped[1];
-  return net.isIP(ip) ? ip.toLowerCase() : "";
+  const version = net.isIP(ip);
+  if (version === 6) return new URL(`http://[${ip}]/`).hostname.slice(1, -1);
+  return version ? ip.toLowerCase() : "";
 }
 
 /**

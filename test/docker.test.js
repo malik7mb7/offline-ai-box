@@ -74,3 +74,9 @@ test("listContainers runs docker by full path with a timeout, and is null when D
   };
   assert.equal(await listContainers({ platform: "linux", exists: () => true, runner: denied }), null);
 });
+
+test("Docker installed as a snap is found", async () => {
+  const runner = async () => "28.1.1\n";
+  const on = await detectDocker({ platform: "linux", exists: (p) => p === "/var/run/docker.sock" || p === "/snap/bin/docker", runner, home: "/home/maya" });
+  assert.deepEqual(on, { running: true, version: "28.1.1" });
+});
