@@ -70,7 +70,10 @@ jobs:
       - name: Start the real Ollama container on 127.0.0.1
         run: docker compose -f templates/compose.yaml up -d --wait ollama
       - name: Ollama answers on 127.0.0.1
-        run: curl -fsS http://127.0.0.1:11434/api/version
+        run: |
+          wait_for() { for i in $(seq 1 60); do if curl -fsS --max-time 2 "$1" >/dev/null 2>&1; then echo "ready after ${i} s: $1"; return 0; fi; sleep 1; done; echo "::error::not ready after 60 s: $1"; docker ps -a; return 1; }
+          wait_for http://127.0.0.1:11434/api/version
+          curl -fsS http://127.0.0.1:11434/api/version
       - name: The settings inside the container pass (read from the container, not the runner)
         run: |
           docker compose -f templates/compose.yaml exec -T ollama env | node bin/offline-ai-box.js check --settings-file - --container --tools ollama --no-listeners --no-docker
@@ -84,14 +87,15 @@ jobs:
           sudo "$(command -v node)" bin/offline-ai-box.js check --only-ai --no-settings
           sudo "$(command -v node)" bin/offline-ai-box.js check --only-ai --no-settings --json > ok.json
           node -e 'const j=require("./ok.json"); const f=j.listeners.findings.find(x=>x.listener.port===11434); if(!f||f.level!=="ok") { console.error(JSON.stringify(j.listeners,null,1)); process.exit(1) } if(!j.docker||!j.docker.findings.every(x=>x.level==="ok")) { console.error(JSON.stringify(j.docker,null,1)); process.exit(1) }'
-      - name: A port on the LAN address passes only when chosen, with a no-password warning
+      - name: A Docker-published Ollama on the LAN address warns (no password) when chosen, fails when not
         run: |
+          wait_for() { for i in $(seq 1 60); do if curl -fsS --max-time 2 "$1" >/dev/null 2>&1; then echo "ready after ${i} s: $1"; return 0; fi; sleep 1; done; echo "::error::not ready after 60 s: $1"; docker ps -a; return 1; }
           IP=$(hostname -I | awk '{print $1}')
           echo "LAN address: $IP"
           docker run -d --name lan -p "$IP:11437:11434" ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
-          for i in $(seq 1 20); do curl -fsS "http://$IP:11437/api/version" && break; sleep 1; done
+          wait_for "http://$IP:11437/api/version"
           sudo "$(command -v node)" bin/offline-ai-box.js check --no-settings --interface "$IP" --json > lan.json || true
-          node -e 'const j=require("./lan.json"); const f=j.listeners.findings.find(x=>x.listener.port===11437); if(!f||f.level!=="warn"||!/no password/.test(f.message)) { console.error(JSON.stringify(j.listeners,null,1)); process.exit(1) }'
+          node -e 'const j=require("./lan.json"); const f=j.listeners.findings.find(x=>x.listener.port===11437); if(!f||f.level!=="warn"||!/no password/.test(f.message)||!f.listener.container||!/ollama/.test(f.listener.container.image)) { console.error(JSON.stringify(j.listeners,null,1)); process.exit(1) }'
           set +e
           sudo "$(command -v node)" bin/offline-ai-box.js check --no-settings --only-ai --json > notchosen.json
           code=$?
@@ -100,8 +104,9 @@ jobs:
           node -e 'const j=require("./notchosen.json"); if(!j.listeners.findings.some(x=>x.listener.port===11437&&x.level==="fail")) { console.error(JSON.stringify(j.listeners,null,1)); process.exit(1) }'
       - name: The check fails when a port is published on every interface
         run: |
+          wait_for() { for i in $(seq 1 60); do if curl -fsS --max-time 2 "$1" >/dev/null 2>&1; then echo "ready after ${i} s: $1"; return 0; fi; sleep 1; done; echo "::error::not ready after 60 s: $1"; docker ps -a; return 1; }
           docker run -d --name exposed -p 0.0.0.0:11435:11434 ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
-          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:11435/api/version && break; sleep 1; done
+          wait_for http://127.0.0.1:11435/api/version
           set +e
           sudo "$(command -v node)" bin/offline-ai-box.js check --no-settings --only-ai --json > bad.json
           code=$?

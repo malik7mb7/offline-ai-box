@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseDockerPs } from "../src/docker.js";
 import { defaultModelsDir, isCloudModel, listInstalledModels } from "../src/ollama-store.js";
 import { VERSION } from "../src/version.js";
 import { fakeOllamaStore, fixture, FIXTURES, removeDir, run, tempDir, writeFiles } from "./helpers.js";
@@ -117,9 +118,11 @@ test("check: everything fine exits 0", async () => {
         { proto: "tcp", address: "127.0.0.1", port: 11434, pid: 1, process: "ollama" },
         { proto: "tcp", address: "192.168.1.20", port: 3000, pid: 2, process: "docker-proxy" },
       ]),
+      detectDocker: async () => ({ running: true, version: "28.3.0" }),
+      listContainers: async () => parseDockerPs(fixture("docker-ps.jsonl")),
     });
     assert.equal(r.code, 0, r.stdout);
-    assert.match(r.stdout, /OK    TCP 192\.168\.1\.20:3000 .*the chosen network address/);
+    assert.match(r.stdout, /OK    TCP 192\.168\.1\.20:3000 docker-proxy \(PID 2\) for container offline-ai-box-open-webui-1 .*the chosen network address/);
     assert.match(r.stdout, /OK    qwen3:8b: local/);
     assert.match(r.stdout, /Result: 0 problem\(s\), 0 warning\(s\)\./);
   } finally {
@@ -204,6 +207,36 @@ test("check: Docker older than 28.0.0 fails, and no docker-proxy socket is a war
   assert.deepEqual(ok.docker.findings.map((f) => f.level), ["ok"]);
   const unknown = JSON.parse((await run(base, { env, collectListeners: listeners([]), detectDocker: async () => ({ running: true, version: null }) })).stdout);
   assert.ok(unknown.docker.findings.some((f) => f.level === "warn" && /version could not be read/.test(f.message)));
+});
+
+test("check: a Docker-published Ollama on the chosen LAN address warns: no password (CI run 48721110702)", async () => {
+  const lan = [{ proto: "tcp", address: "10.1.1.149", port: 11437, pid: 2822, process: "docker-proxy" }];
+  const base = { env: { OLLAMA_NO_CLOUD: "1" }, collectListeners: listeners(lan), detectDocker: async () => ({ running: true, version: "28.3.0" }) };
+  const known = JSON.parse((await run(["check", "--interface", "10.1.1.149", "--no-settings", "--models-dir", FIXTURES, "--json"], { ...base, listContainers: async () => parseDockerPs(fixture("docker-ps.jsonl")) })).stdout);
+  const f = known.listeners.findings.find((x) => x.listener.port === 11437);
+  assert.equal(f.level, "warn");
+  assert.ok(f.ai);
+  assert.match(f.message, /container lan runs the Ollama API .*no password/);
+  const blind = await run(["check", "--interface", "10.1.1.149", "--no-settings", "--only-ai", "--models-dir", FIXTURES, "--json"], { ...base, listContainers: async () => null });
+  const g = JSON.parse(blind.stdout).listeners.findings.find((x) => x.listener.port === 11437);
+  assert.equal(g.level, "warn", "never a silent ok when Docker cannot be asked");
+  assert.match(g.message, /container could not be identified/);
+  const notChosen = JSON.parse((await run(["check", "--no-settings", "--only-ai", "--models-dir", FIXTURES, "--json"], { ...base, listContainers: async () => parseDockerPs(fixture("docker-ps.jsonl")) })).stdout);
+  assert.equal(notChosen.listeners.findings.find((x) => x.listener.port === 11437).level, "fail");
+  assert.equal(notChosen.summary.exitCode, 1);
+});
+
+test("check: --listeners-from never asks Docker; a docker-proxy there stays 'check it'", async () => {
+  let asked = false;
+  const dir = tempDir();
+  try {
+    writeFiles(dir, { "ss.txt": 'State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\nLISTEN 0 4096 192.168.1.20:5005 0.0.0.0:* users:(("docker-proxy",pid=9,fd=4))\n' });
+    const r = await run(["check", "--listeners-from", join(dir, "ss.txt"), "--interface", "192.168.1.20", "--only-ai", "--no-settings", "--models-dir", FIXTURES, "--json"], { listContainers: async () => ((asked = true), []) });
+    assert.equal(asked, false);
+    assert.equal(JSON.parse(r.stdout).listeners.findings[0].level, "warn");
+  } finally {
+    removeDir(dir);
+  }
 });
 
 test("check: settings from standard input, as from `docker compose exec ... env`", async () => {

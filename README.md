@@ -2,7 +2,7 @@
 
 A guided, honest setup for a small office or family AI box that runs local models with no internet after setup: sizing, model picks with licence notes, and a local safety check.
 
-> **Status and limits (version 0.1.0).** The tool has not yet been run on a real AI box. No model was downloaded or run while it was built. Docker was not available on the build machine, so the Compose file and the containers are exercised only in GitHub Actions. The CI `docker` job checks that Docker Engine is 28.0.0 or newer and runs `docker compose config` (with 127.0.0.1, a LAN `BIND_IP` and IPv6 `::`). It then starts the real Ollama container on 127.0.0.1 and checks that `check` passes on the container's own settings and on its sockets. A second Ollama container on the runner's LAN address must pass only when that address is chosen, with a no-password warning. A third, published on 0.0.0.0, must fail. The job also hashes a test folder without `sudo`. Open WebUI is not started in CI. macOS was tested only with made-up `netstat` and `lsof` output. The memory figures used for sizing are estimates, not measurements.
+> **Status and limits (version 0.1.0).** The tool has not yet been run on a real AI box. No model was downloaded or run while it was built. Docker was not available on the build machine, so the Compose file and the containers are exercised only in GitHub Actions. The CI `docker` job checks that Docker Engine is 28.0.0 or newer and runs `docker compose config` (with 127.0.0.1, a LAN `BIND_IP` and IPv6 `::`). It then starts the real Ollama container on 127.0.0.1 and checks that `check` passes on the container's own settings and on its sockets. A second Ollama container, published by Docker on the runner's LAN address, must get a no-password warning when that address is chosen and fail when it is not. A third, published on 0.0.0.0, must fail. The job also hashes a test folder without `sudo`. Open WebUI is not started in CI. macOS was tested only with made-up `netstat` and `lsof` output. The memory figures used for sizing are estimates, not measurements.
 
 ## What it is
 
@@ -162,6 +162,34 @@ Result: 3 problem(s), 0 warning(s).
 
 The exit code is 1, because three sockets listen on every network card (`0.0.0.0` and `::`). Saved output has no program names, so only the PIDs are shown.
 
+#### Containers and AI ports
+
+A port that Docker publishes shows as a `docker-proxy` socket. On a live check, `check` asks Docker which container owns each one: it runs `docker ps --no-trunc --format '{{json .}}'` by its full path, with a 10-second limit, and matches the host address, port and protocol. The message then names the container, as in `docker-proxy (PID n) for container NAME (IMAGE)`. A known AI image (Ollama, llama.cpp, vLLM, LocalAI, LM Studio, Text Generation Inference and others) on a chosen network address gets the no-password warning, so a Docker-published AI API on the LAN is not passed as OK. Open WebUI and AnythingLLM have their own accounts and stay OK.
+
+When Docker cannot be asked (it is not installed, the user has no permission, or the sockets come from `--listeners-from`), a `docker-proxy` socket on a network address is a warning to check by hand with `docker ps`, never a silent OK.
+
+Ports 11434, 9931, 8080, 3000, 8000 and 1234 count as AI ports, whatever program holds them. Port 8000 is where vLLM and other OpenAI-compatible servers listen.
+
+This example reads a saved `ss` listing (`ss-saved.txt`, made up) with a container port and a program on port 8000, both on the chosen address:
+
+```console
+$ cat ss-saved.txt
+Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+tcp   LISTEN 0      4096       127.0.0.1:11434      0.0.0.0:*     users:(("docker-proxy",pid=990,fd=4))
+tcp   LISTEN 0      4096    192.168.1.20:3000       0.0.0.0:*     users:(("docker-proxy",pid=1010,fd=4))
+tcp   LISTEN 0      4096    192.168.1.20:8000       0.0.0.0:*     users:(("python3",pid=1200,fd=5))
+
+$ offline-ai-box check --listeners-from ss-saved.txt --interface 192.168.1.20 --no-settings
+Listening TCP sockets from ss (allowed: 127.0.0.1, ::1, 192.168.1.20)
+  WARN  TCP 192.168.1.20:3000 docker-proxy (PID 1010): a container port whose container could not be identified (Docker could not be asked). Check it with "docker ps": an AI server's API there would have no password.
+  WARN  TCP 192.168.1.20:8000 python3 (PID 1200): port 8000 is where vLLM and other OpenAI-compatible servers listen, and they have no password unless an API key was set, so everyone on this network can use it. Keep it on 127.0.0.1 and share only the chat page.
+  OK    TCP 127.0.0.1:11434 docker-proxy (PID 990): this machine only
+
+Result: 0 problem(s), 2 warning(s).
+```
+
+The exit code is 0, because warnings alone do not fail the check; add `--strict` to make them exit code 1.
+
 A program without a password on a chosen network address gets a warning. Here a made-up macOS sample has LM Studio on 192.168.1.20:
 
 ```console
@@ -253,6 +281,8 @@ It fails on:
 It warns when:
 
 - Ollama, llama-server or LM Studio is reachable on a network address. Ollama has no password at all; llama-server has one only when started with `--api-key` (or `LLAMA_API_KEY`), and LM Studio only with "Require Authentication" on. The tool cannot see those switches, so it always warns;
+- a server on port 8000, or a container with a known AI image, is reachable on a network address;
+- a `docker-proxy` socket is on a network address and Docker cannot be asked which container owns it;
 - Docker runs but no `docker-proxy` socket is seen, because the ports may then be published by firewall rules only (read `docker ps`);
 - a proxy is set, or `ENABLE_SIGNUP` is not set yet.
 
@@ -260,7 +290,7 @@ Open the chat page to the office in this order, so nobody else can create the fi
 
 Useful options:
 
-- `--only-ai` hides sockets of known programs that are not AI tools. Container port forwarders (such as `docker-proxy`) and programs it cannot name stay in, because the chat page can be on any port.
+- `--only-ai` hides sockets of known programs that are not AI tools, and containers with a known non-AI image. Container ports it cannot identify and programs it cannot name stay in, because the chat page can be on any port.
 - `--ignore-port N` skips a port you have checked yourself.
 - `--tools ollama,open-webui,llama.cpp` chooses which settings to check. The default is `ollama`.
 - `--no-listeners`, `--no-settings` and `--no-docker` skip a part of the check.

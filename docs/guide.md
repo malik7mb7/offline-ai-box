@@ -161,7 +161,9 @@ Check the settings the programs really run with, not a template: pipe `env` from
 - a setting from section 5 that is missing or wrong;
 - Docker Engine older than 28.0.0.
 
-It warns when Ollama, llama-server or LM Studio is reachable on the network without a password, when a proxy is set, and when Docker runs but no `docker-proxy` socket is seen. `--only-ai` hides only sockets of known, non-AI programs; container port forwarders and programs it cannot name stay in, because the chat page can be on any port.
+A port that Docker publishes shows as a `docker-proxy` socket. `check` asks Docker (`docker ps`, by its full path, with a 10-second limit) which container and image it belongs to. A known AI image (Ollama, llama.cpp, vLLM, LocalAI and others) on the network gets the same no-password warning as the program itself. When Docker cannot be asked (not installed, no permission), a `docker-proxy` socket is a warning to check by hand, never a silent OK. Ports 11434, 9931, 8080, 3000, 8000 and 1234 count as AI ports whatever program holds them.
+
+It warns when Ollama, llama-server, LM Studio or a server on port 8000 is reachable on the network without a password, when a proxy is set, and when Docker runs but no `docker-proxy` socket is seen. `--only-ai` hides only sockets of known, non-AI programs and containers with a known non-AI image; container ports it cannot identify and programs it cannot name stay in, because the chat page can be on any port.
 
 What it cannot see: the check reads sockets, not firewall rules. Docker can publish a port with firewall rules only (`"userland-proxy": false`), and then no socket shows it. Read the PORTS column of `docker ps` too. On Linux, run the check with `sudo` so `ss` can name other users' programs.
 

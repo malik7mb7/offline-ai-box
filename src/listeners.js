@@ -20,7 +20,13 @@ export const AI_PORTS = new Map([
   [8080, "llama-server in Docker examples, or Open WebUI inside its container"],
   [3000, "Open WebUI, as published in its Docker examples"],
   [1234, "LM Studio server, common port"],
+  [8000, "vLLM and other OpenAI-compatible servers, common port"],
 ]);
+
+/** Container images of local AI servers. Their APIs have no password unless one is set. */
+export const AI_IMAGE = /(^|\/)(ollama|open-webui|llama\.cpp|llama-cpp|llamacpp|llama-cpp-python|vllm-openai|vllm|localai|local-ai|lmstudio|lm-studio|text-generation-inference|tgi|anythingllm|jan|koboldcpp|tabbyapi|sglang)([:@/-]|$)/i;
+/** AI images that are a chat page with its own accounts, not an open API. */
+const CHAT_PAGE_IMAGE = /(^|\/)(open-webui|anythingllm)([:@/-]|$)/i;
 
 const AI_PROCESS = /(^|[\\/])(ollama|ollama app|llama-server|llama_server|lms|lm studio|lm-studio|open-webui|open_webui|jan|anythingllm)(\.exe)?$/i;
 // Programs that forward published container ports. What they forward could be the chat page.
@@ -29,9 +35,18 @@ const CONTAINER_PROXY = /(^|[\\/])(docker-proxy|com\.docke|com\.docker\.backend|
 /** Which local AI tool has no password of its own when reachable from the network. */
 function noPasswordTool(l) {
   const p = l.process ?? "";
+  const img = l.container?.image ?? "";
+  if (img) {
+    if (CHAT_PAGE_IMAGE.test(img)) return null;
+    if (/(^|\/)ollama([:@/-]|$)/i.test(img)) return `container ${l.container.name} runs the Ollama API (image ${img}), which has no password`;
+    if (/llama[.-]?cpp/i.test(img)) return `container ${l.container.name} runs llama-server (image ${img}), which has no password unless it was started with --api-key or LLAMA_API_KEY`;
+    if (AI_IMAGE.test(img)) return `container ${l.container.name} runs a local AI server (image ${img}) that has no password unless one was set`;
+    return null;
+  }
   if (l.port === 11434 || /ollama/i.test(p)) return "the Ollama API has no password";
   if (l.port === 9931 || /llama[-_]server/i.test(p)) return "llama-server has no password unless it was started with --api-key or LLAMA_API_KEY";
   if (l.port === 1234 || /(^|[\\/])(lms|lm studio|lm-studio)/i.test(p)) return 'LM Studio has no password unless "Require Authentication" is on in its server settings';
+  if (l.port === 8000) return "port 8000 is where vLLM and other OpenAI-compatible servers listen, and they have no password unless an API key was set";
   return null;
 }
 
@@ -228,9 +243,9 @@ export function systemTools({ platform = process.platform, env = process.env, ex
   return { ss: first(["/usr/sbin/ss", "/usr/bin/ss", "/sbin/ss", "/bin/ss"]) };
 }
 
-export function runTool(cmd, args) {
+export function runTool(cmd, args, { timeout = 30_000 } = {}) {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: 30_000 }, (err, stdout) => {
+    execFile(cmd, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout }, (err, stdout) => {
       // lsof exits 1 when it finds nothing; its output is still valid.
       if (err && !(/lsof$/.test(cmd) && err.code === 1)) return reject(err);
       resolve(String(stdout ?? ""));
@@ -298,9 +313,9 @@ export async function collectListeners({ platform = process.platform, udp = fals
   return { tool: "ss", listeners: dedupe(r.listeners), unparsed: r.unparsed };
 }
 
-/** True when a socket belongs to a known local AI tool, by process name or by port. */
+/** True when a socket belongs to a known local AI tool: by port, program name or container image. */
 export function isAiListener(l) {
-  return AI_PORTS.has(l.port) || (l.process ? AI_PROCESS.test(l.process) : false);
+  return AI_PORTS.has(l.port) || (l.process ? AI_PROCESS.test(l.process) : false) || (l.container ? AI_IMAGE.test(l.container.image) : false);
 }
 
 /** True for programs that forward container ports (Docker, Podman, WSL). */
@@ -319,9 +334,10 @@ export function judgeListeners(list, { allow = [], onlyAi = false, ignorePorts =
   for (const l of list) {
     if (ignorePorts.includes(l.port)) continue;
     const ai = isAiListener(l);
-    if (onlyAi && !ai && !isContainerProxy(l) && l.process) continue;
+    if (onlyAi && !ai && !(isContainerProxy(l) && !l.container) && l.process) continue;
     const where = `${l.proto.toUpperCase()} ${l.address.includes(":") ? `[${l.address}]` : l.address}:${l.port}`;
-    const who = l.process ? `${l.process}${l.pid ? ` (PID ${l.pid})` : ""}` : l.pid ? `PID ${l.pid}` : "unknown program";
+    const prog = l.process ? `${l.process}${l.pid ? ` (PID ${l.pid})` : ""}` : l.pid ? `PID ${l.pid}` : "unknown program";
+    const who = l.container ? `${prog} for container ${l.container.name} (${l.container.image})` : prog;
     const what = AI_PORTS.get(l.port);
     const label = what ? `; port ${l.port} is the ${what}` : "";
     let kind;
@@ -336,6 +352,7 @@ export function judgeListeners(list, { allow = [], onlyAi = false, ignorePorts =
     } else if (allow.some((a) => sameIp(a, l.address))) {
       const nopw = noPasswordTool(l);
       if (nopw) findings.push({ level: "warn", listener: l, ai, message: `${where} ${who}: ${nopw}, so everyone on this network can use it. Keep it on 127.0.0.1 and share only the chat page.` });
+      else if (isContainerProxy(l) && !l.container) findings.push({ level: "warn", listener: l, ai: true, message: `${where} ${who}: a container port whose container could not be identified (Docker could not be asked). Check it with "docker ps": an AI server's API there would have no password.` });
       else findings.push({ level: "ok", listener: l, ai, message: `${where} ${who}: the chosen network address` });
     } else if (kind === "all") {
       findings.push({ level: "fail", listener: l, ai, message: `${where} ${who}: listens on every network card${label}. Bind it to 127.0.0.1${allow.length ? ` or ${allow.join(", ")}` : ""}.` });

@@ -245,6 +245,13 @@ test("judgeListeners warns about llama-server and LM Studio on the chosen addres
   const lms = judgeListeners([{ proto: "tcp", address: "192.168.1.20", port: 1234, pid: 1, process: "LM Studio" }], { allow });
   assert.equal(lms[0].level, "warn");
   assert.match(lms[0].message, /Require Authentication/);
-  const page = judgeListeners([{ proto: "tcp", address: "192.168.1.20", port: 3000, pid: 1, process: "docker-proxy" }], { allow });
-  assert.equal(page[0].level, "ok");
+  const page = judgeListeners([{ proto: "tcp", address: "192.168.1.20", port: 3000, pid: 1, process: "docker-proxy", container: { name: "webui", image: "ghcr.io/open-webui/open-webui:v0.14.0" } }], { allow });
+  assert.equal(page[0].level, "ok", "the chat page has its own accounts");
+  const unknown = judgeListeners([{ proto: "tcp", address: "192.168.1.20", port: 3000, pid: 1, process: "docker-proxy" }], { allow });
+  assert.equal(unknown[0].level, "warn", "an unidentified container port is never a silent ok");
+  const vllm = judgeListeners([{ proto: "tcp", address: "192.168.1.20", port: 8000, pid: 1, process: "python3" }], { allow });
+  assert.equal(vllm[0].level, "warn");
+  assert.ok(vllm[0].ai, "port 8000 is an AI candidate whatever the program");
+  const web = judgeListeners([{ proto: "tcp", address: "192.168.1.20", port: 8443, pid: 1, process: "docker-proxy", container: { name: "web", image: "nginx:1.27" } }], { allow });
+  assert.equal(web[0].level, "ok");
 });

@@ -35,7 +35,7 @@ export function writeFiles(dir, files) {
 export async function run(args, deps = {}) {
   const out = [];
   const err = [];
-  const code = await main(args, { out: (s) => out.push(s), err: (s) => err.push(s), deps: { env: {}, readServerJson: () => null, detectDocker: async () => ({ running: false, version: null }), ...deps } });
+  const code = await main(args, { out: (s) => out.push(s), err: (s) => err.push(s), deps: { env: {}, readServerJson: () => null, detectDocker: async () => ({ running: false, version: null }), listContainers: async () => null, ...deps } });
   return { code, stdout: out.join("\n"), stderr: err.join("\n") };
 }
 

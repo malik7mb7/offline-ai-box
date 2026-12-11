@@ -5,8 +5,8 @@ import { totalmem } from "node:os";
 import { relative, sep } from "node:path";
 import { MANUAL_MODELS, MODELS } from "./catalog.js";
 import { hashPaths, verifyHashList, writeHashList } from "./hashes.js";
-import { collectListeners, FORMATS, judgeListeners, parseListeners } from "./listeners.js";
-import { detectDocker, judgeDocker } from "./docker.js";
+import { collectListeners, FORMATS, isContainerProxy, judgeListeners, parseListeners } from "./listeners.js";
+import { attachContainers, detectDocker, judgeDocker, listContainers } from "./docker.js";
 import { defaultModelsDir, listInstalledModels, readServerJson } from "./ollama-store.js";
 import { auditSettings, knownEnv, parseSettings, readSettingsFile, recommendedEnv, RULES, SettingsError } from "./settings.js";
 import { ASSUMPTIONS, recommend, sizingTable } from "./sizing.js";
@@ -189,6 +189,9 @@ async function cmdCheck(o, out, deps) {
   if (o.format !== undefined && !o["listeners-from"]) throw new UsageError("--format only applies to --listeners-from");
   const report = { listeners: null, docker: null, settings: null, models: null, unchecked: [] };
 
+  // Docker first: published container ports are matched to their container and image.
+  const askDocker = !o["no-docker"] && !o["listeners-from"];
+  const dock = askDocker ? await (deps.detectDocker ?? detectDocker)() : { running: false, version: null };
   let seen = null;
   if (!o["no-listeners"]) {
     try {
@@ -198,19 +201,18 @@ async function cmdCheck(o, out, deps) {
         const p = parseListeners(readFileSync(o["listeners-from"], "utf8"), { format: o.format ?? null, udp: true });
         r = { tool: p.format, listeners: o.udp ? p.listeners : p.listeners.filter((l) => l.proto === "tcp"), unparsed: p.unparsed };
       } else r = await (deps.collectListeners ?? collectListeners)({ udp: Boolean(o.udp) });
-      seen = r.listeners;
+      let list = r.listeners;
+      if (askDocker && list.some(isContainerProxy)) list = attachContainers(list, await (deps.listContainers ?? listContainers)());
+      seen = list;
       if (r.unparsed.length) report.unchecked.push(`${r.unparsed.length} socket row(s) from ${r.tool} were not understood (line ${r.unparsed.slice(0, 5).join(", ")}${r.unparsed.length > 5 ? ", ..." : ""}), so a listener could be missing from this report.`);
-      report.listeners = { tool: r.tool, allow, udp: Boolean(o.udp), findings: judgeListeners(r.listeners, { allow, onlyAi: Boolean(o["only-ai"]), ignorePorts }) };
+      report.listeners = { tool: r.tool, allow, udp: Boolean(o.udp), findings: judgeListeners(list, { allow, onlyAi: Boolean(o["only-ai"]), ignorePorts }) };
     } catch (e) {
       if (e instanceof UsageError || e instanceof TypeError) throw new UsageError(e.message);
       report.unchecked.push(e.message);
     }
   }
 
-  if (!o["no-docker"] && !o["listeners-from"]) {
-    const d = await (deps.detectDocker ?? detectDocker)();
-    if (d.running) report.docker = { ...d, findings: judgeDocker(d, seen) };
-  }
+  if (dock.running) report.docker = { ...dock, findings: judgeDocker(dock, seen) };
 
   if (!o["no-settings"]) {
     const toolList = tools(o.tools) ?? ["ollama"];

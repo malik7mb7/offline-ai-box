@@ -1,0 +1,5 @@
+{"Command":"\"/bin/ollama serve\"","CreatedAt":"2026-12-11 05:31:30 +0000 UTC","ID":"a1b2c3","Image":"ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd","Labels":"","LocalVolumes":"0","Mounts":"","Names":"lan","Networks":"bridge","Ports":"10.1.1.149:11437->11434/tcp","RunningFor":"20 seconds ago","Size":"0B","State":"running","Status":"Up 19 seconds"}
+{"Command":"\"bash start.sh\"","ID":"d4e5f6","Image":"ghcr.io/open-webui/open-webui:v0.14.0","Names":"offline-ai-box-open-webui-1","Ports":"192.168.1.20:3000->8080/tcp","State":"running"}
+{"Command":"\"/llama-server\"","ID":"0a0b0c","Image":"ghcr.io/ggml-org/llama.cpp:server","Names":"llama","Ports":"0.0.0.0:8081->8080/tcp, [::]:8081->8080/tcp","State":"running"}
+{"Command":"\"nginx\"","ID":"9f8e7d","Image":"nginx:1.27","Names":"web","Ports":"192.168.1.20:8443-8444->443-444/tcp, 80/tcp","State":"running"}
+{"Command":"\"vllm serve\"","ID":"112233","Image":"vllm/vllm-openai:v0.9.0","Names":"vllm","Ports":":::8000->8000/tcp","State":"running"}

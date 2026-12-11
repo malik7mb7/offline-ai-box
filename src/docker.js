@@ -6,6 +6,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { classifyAddress, normalizeIp, sameIp } from "./address.js";
 import { isContainerProxy, runTool } from "./listeners.js";
 
 export const MIN_DOCKER = "28.0.0";
@@ -40,6 +41,75 @@ export async function detectDocker({ platform = process.platform, env = process.
   } catch {
     return { running, version: null };
   }
+}
+
+/**
+ * Ask Docker which containers publish which ports: `docker ps --format "{{json .}}"`, by full path,
+ * with a short timeout. Returns [{ name, image, ports: [{ hostIp, from, to, proto }] }], or null when
+ * Docker cannot be asked (not installed, no permission, timeout).
+ */
+export async function listContainers({ platform = process.platform, env = process.env, exists = existsSync, runner = runTool } = {}) {
+  const bin = dockerBinary({ platform, env, exists });
+  if (!bin) return null;
+  let out;
+  try {
+    out = await runner(bin, ["ps", "--no-trunc", "--format", "{{json .}}"], { timeout: 10_000 });
+  } catch {
+    return null;
+  }
+  return parseDockerPs(out);
+}
+
+/** Parse `docker ps --format "{{json .}}"` lines. Returns null when no line is understood but there is output. */
+export function parseDockerPs(text) {
+  const list = [];
+  let bad = 0;
+  for (const line of String(text).split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    let j;
+    try {
+      j = JSON.parse(line);
+    } catch {
+      bad++;
+      continue;
+    }
+    list.push({ name: String(j.Names ?? j.ID ?? "?").split(",")[0], image: String(j.Image ?? ""), ports: parsePorts(j.Ports ?? "") });
+  }
+  return bad && !list.length ? null : list;
+}
+
+/** "0.0.0.0:3000->8080/tcp, [::]:3000->8080/tcp, 10.1.1.149:8000-8001->8000-8001/tcp" -> mappings. */
+export function parsePorts(text) {
+  const out = [];
+  for (const part of String(text).split(",")) {
+    const m = part.trim().match(/^(?:(.*):)?(\d+)(?:-(\d+))?->\d+(?:-\d+)?\/(tcp|udp|sctp)$/);
+    if (!m) continue; // exposed but not published, like "11434/tcp"
+    const hostIp = m[1] === undefined || m[1] === "" ? "0.0.0.0" : normalizeIp(m[1]) || m[1].replace(/^\[|\]$/g, "");
+    out.push({ hostIp, from: Number(m[2]), to: Number(m[3] ?? m[2]), proto: m[4] });
+  }
+  return out;
+}
+
+function sameHost(a, b) {
+  const kind = (x) => {
+    try {
+      return classifyAddress(x);
+    } catch {
+      return null;
+    }
+  };
+  return sameIp(a, b) || (kind(a) === "all" && kind(b) === "all");
+}
+
+/** Add { container: { name, image } } to listeners that a container publishes. */
+export function attachContainers(listeners, containers) {
+  if (!containers) return listeners;
+  return listeners.map((l) => {
+    for (const c of containers) {
+      if (c.ports.some((p) => p.proto === l.proto && l.port >= p.from && l.port <= p.to && sameHost(p.hostIp, l.address))) return { ...l, container: { name: c.name, image: c.image } };
+    }
+    return l;
+  });
 }
 
 /** Compare "28.0.1" style versions. Returns -1, 0 or 1. */
